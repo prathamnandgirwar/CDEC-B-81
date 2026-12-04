@@ -1,0 +1,64 @@
+import json
+import boto3
+
+def lambda_handler(event, context):
+    print("FINAL VERSION RUNNING - FIXED FILTER")
+
+    ec2 = boto3.resource('ec2', region_name='ap-south-1')
+
+    print("Fetching AMIs...")
+
+    images = list(ec2.images.filter(
+        Owners=['099720109477'],  # ✅ Ubuntu official owner
+        Filters=[
+            {'Name': 'name', 'Values': ['ubuntu/images/hvm-ssd/*amd64*']},  # ✅ FIXED (broader filter)
+            {'Name': 'state', 'Values': ['available']},
+            {'Name': 'architecture', 'Values': ['x86_64']}
+        ]
+    ))
+
+    print(f"Total AMIs found: {len(images)}")
+
+    # ✅ Debug output
+    for img in images[:5]:
+        print(f"AMI: {img.id} | Name: {img.name} | Arch: {img.architecture}")
+
+    if not images:
+        return {
+            "statusCode": 500,
+            "body": "No AMI found"
+        }
+
+    # ✅ Sort latest
+    images.sort(key=lambda x: x.creation_date, reverse=True)
+
+    latest_ami_id = images[0].id
+    print(f"Using AMI: {latest_ami_id}")
+
+    # ✅ Launch instance
+    instances = ec2.create_instances(
+        ImageId=latest_ami_id,
+        MinCount=1,
+        MaxCount=1,
+        InstanceType='t3.micro',
+        TagSpecifications=[
+            {
+                'ResourceType': 'instance',
+                'Tags': [
+                    {'Key': 'Name', 'Value': 'Lambda-EC2'},
+                    {'Key': 'Env', 'Value': 'Dev'}
+                ]
+            }
+        ]
+    )
+
+    instance_id = instances[0].id
+    print("Instance created:", instance_id)
+
+    return {
+        "statusCode": 200,
+        "body": json.dumps({
+            "message": "Instance created successfully",
+            "instance_id": instance_id
+        })
+    }
